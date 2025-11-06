@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Forex Scanner</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; }
+    h1 { margin-bottom: 0.25rem; }
+    .sub { color: #888; margin-bottom: 1.25rem; }
+    label { display: block; margin: 0.5rem 0 0.25rem; font-weight: 600; }
+    input, button { font: inherit; padding: 0.5rem 0.6rem; }
+    input { width: 100%; max-width: 520px; }
+    .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+    .muted { color: #777; font-size: 0.95rem; }
+    table { border-collapse: collapse; margin-top: 1rem; width: 100%; max-width: 800px; }
+    th, td { border-bottom: 1px solid #4444; padding: 0.6rem; text-align: left; }
+    th { background: #00000008; }
+    .error { color: #b00020; margin-top: 0.5rem; }
+    .small { font-size: 0.9rem; }
+    .chip { display: inline-block; padding: 0.15rem 0.45rem; border-radius: 9999px; background: #00000012; }
+    footer { margin-top: 2rem; color: #777; font-size: 0.9rem; }
+    code { background: #00000012; padding: 0.1rem 0.3rem; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Forex Scanner</h1>
+  <div class="sub">Live exchange rates via Alpha Vantage</div>
+
+  <label for="pairs">Currency pairs</label>
+  <input id="pairs" placeholder="EURUSD, GBPUSD, USDJPY" value="EURUSD,GBPUSD,USDJPY" />
+  <div class="muted small">Formats accepted: <code>EURUSD</code>, <code>EUR/USD</code>, <code>EUR-USD</code>. Up to 5 pairs per request.</div>
+
+  <div class="row" style="margin-top: 0.75rem;">
+    <div>
+      <label for="apikey">Alpha Vantage API key</label>
+      <input id="apikey" placeholder="Enter API key or leave empty if set on server" />
+    </div>
+    <div style="align-self: end; margin-bottom: 0.05rem;">
+      <button id="fetchBtn">Fetch Rates</button>
+    </div>
+  </div>
+
+  <div id="status" class="muted" style="margin-top: 0.5rem;"></div>
+  <div id="error" class="error"></div>
+
+  <table id="results" style="display: none;">
+    <thead>
+      <tr>
+        <th>Pair</th>
+        <th>Rate</th>
+        <th>Bid</th>
+        <th>Ask</th>
+        <th>Last Refreshed</th>
+        <th>TZ</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <footer>
+    Built for deployment on Vercel ? API: <code>/api/forex</code>
+  </footer>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fetchBtn = $('fetchBtn');
+    const statusEl = $('status');
+    const errorEl = $('error');
+    const resultsTable = $('results');
+    const tbody = resultsTable.querySelector('tbody');
+
+    function toQuery(params) {
+      return Object.entries(params)
+        .filter(([, v]) => v !== undefined && v !== null && String(v).length > 0)
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+        .join('&');
+    }
+
+    async function fetchRates() {
+      errorEl.textContent = '';
+      statusEl.textContent = 'Fetching?';
+      resultsTable.style.display = 'none';
+      tbody.innerHTML = '';
+
+      const pairs = $('pairs').value.trim();
+      const apikey = $('apikey').value.trim();
+      try {
+        const qs = toQuery({ pairs, apikey });
+        const res = await fetch(`/api/forex?${qs}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || res.statusText);
+        }
+
+        const { results = [], errors = [], limited = false, elapsed_ms } = data;
+        statusEl.innerHTML = `Fetched <span class="chip">${results.length}</span> pairs in ${elapsed_ms} ms` + (limited ? ' (limited to 5)' : '');
+
+        if (errors.length) {
+          errorEl.textContent = errors.map(e => `${e.pair || ''} ${e.error}`).join(' | ');
+        }
+
+        if (results.length) {
+          resultsTable.style.display = '';
+          for (const r of results) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td>${r.from}/${r.to}</td>
+              <td>${r.exchange_rate}</td>
+              <td>${r.bid_price ?? ''}</td>
+              <td>${r.ask_price ?? ''}</td>
+              <td>${r.last_refreshed ?? ''}</td>
+              <td>${r.time_zone ?? ''}</td>
+            `;
+            tbody.appendChild(tr);
+          }
+        }
+      } catch (err) {
+        errorEl.textContent = err.message || String(err);
+      } finally {
+        if (!statusEl.textContent) statusEl.textContent = '';
+      }
+    }
+
+    fetchBtn.addEventListener('click', fetchRates);
+  </script>
+</body>
+</html>
